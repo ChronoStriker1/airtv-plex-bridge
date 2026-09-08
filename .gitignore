@@ -1,0 +1,7 @@
+node_modules/
+.local/
+.audit/
+.env
+*.pcap
+*.pcapng
+coverage/

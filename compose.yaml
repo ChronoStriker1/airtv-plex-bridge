@@ -1,0 +1,15 @@
+services:
+  airtv-plex-bridge:
+    build: .
+    image: airtv-plex-bridge:0.1.0
+    container_name: airtv-plex-bridge
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:rw,noexec,nosuid,size=32m]
+    volumes:
+      - ./.local:/app/.local:ro
+    command: [serve, "${AIRTV_HOST:?Set AIRTV_HOST}", "${BRIDGE_URL:?Set BRIDGE_URL}"]
