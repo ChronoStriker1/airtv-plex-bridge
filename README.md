@@ -17,6 +17,17 @@ This is an unofficial project. Live playback has been tested in Plex Web; schedu
 - [Bun](https://bun.sh) to import device credentials or run the bridge directly.
 - Docker Compose on Linux for the container setup below.
 
+## How it works
+
+The bridge reads the channel lineup from the AirTV and presents it through
+HDHomeRun discovery and lineup endpoints. When Plex requests a channel, it
+opens an authenticated tuner session with the AirTV and forwards the MPEG-TS
+stream over HTTP. Closing playback releases that tuner.
+
+The bridge does not transcode video or supply a program guide. Plex handles
+guide selection and any client-specific transcoding. Channel scanning stays
+in Sling; restart the bridge after changing the lineup.
+
 ## Setup
 
 ### 1. Get the device credentials
@@ -24,6 +35,8 @@ This is an unofficial project. Live playback has been tested in Plex Web; schedu
 Clone or download this repository, open its directory, and install dependencies:
 
 ```sh
+git clone https://github.com/ChronoStriker1/airtv-plex-bridge.git
+cd airtv-plex-bridge
 bun install --frozen-lockfile
 ```
 
