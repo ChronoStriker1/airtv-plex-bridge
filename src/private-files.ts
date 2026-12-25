@@ -8,9 +8,6 @@ export async function saveCredentials(credentials: { username: string; password:
 }
 
 export async function readCredentials() {
-  if (!await Bun.file('.local/credentials.json').exists()) {
-    return { username: 'admin', password: process.env.AIRTV_DEVICE_PASSWORD ?? '' };
-  }
   const value: unknown = await Bun.file('.local/credentials.json').json();
   if (!value || typeof value !== 'object' || !('username' in value) || !('password' in value)
       || typeof value.username !== 'string' || typeof value.password !== 'string') {
