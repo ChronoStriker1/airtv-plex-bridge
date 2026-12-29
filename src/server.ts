@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import http from 'node:http';
 import { getChannels, openTuner, type DeviceConnection } from './airtv/tuner';
 import { listenDiscovery } from './hdhomerun';
@@ -33,21 +34,31 @@ export async function serve(device: DeviceConnection, options: { port: number; b
     req.socket.once('close', abort);
     try {
       const tuner = await openTuner(device, match[1]!, controller.signal);
-      // Wait for real stream data before reporting a successful HTTP stream.
-      const timer = setTimeout(() => { lastStreamError = 'AirTV did not deliver media within 15 seconds'; controller.abort(); }, 15000);
-      tuner.stream.once('data', () => { lastStreamError = null; clearTimeout(timer); });
-      tuner.stream.once('close', () => { clearTimeout(timer); res.destroy(); });
-      tuner.stream.on('error', () => res.destroy());
-      res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store', 'Connection': 'close' });
-      tuner.stream.pipe(res);
-      console.log(`Streaming channel ${match[1]}; ${active.size}/${tunerCount} tuners in use`);
-      await new Promise<void>(resolve => {
-        if (controller.signal.aborted) resolve();
-        else controller.signal.addEventListener('abort', () => resolve(), { once: true });
-      });
-      await tuner.close();
+      const { stream } = tuner;
+      try {
+        const closed = new AbortController();
+        const onClose = () => closed.abort();
+        stream.once('close', onClose);
+        const timer = setTimeout(() => stream.destroy(new Error('AirTV did not deliver media within 15 seconds')), 15000);
+        try {
+          if (!stream.destroyed) {
+            await once(stream, 'readable', { signal: AbortSignal.any([controller.signal, closed.signal]) })
+              .catch(error => { if (!closed.signal.aborted) throw error; });
+          }
+          if (stream.destroyed || !stream.readableLength) throw stream.errored ?? new Error('AirTV stream ended before delivering media');
+        } finally {
+          clearTimeout(timer);
+          stream.removeListener('close', onClose);
+        }
+        lastStreamError = null;
+        res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store', 'Connection': 'close' });
+        stream.pipe(res);
+        console.log(`Streaming channel ${match[1]}; ${active.size}/${tunerCount} tuners in use`);
+        await once(stream, 'close', { signal: controller.signal });
+        if (!res.writableEnded) res.destroy();
+      } finally { await tuner.close(); }
     } catch (error) {
-      if (!res.destroyed && !res.headersSent) json(res, { error: String(error) }, 503);
+      if (!controller.signal.aborted && !res.destroyed && !res.headersSent) json(res, { error: String(error) }, 503);
       else res.destroy();
       if (!controller.signal.aborted) { lastStreamError = String(error); console.error(lastStreamError); }
     } finally { active.delete(id); cleanup.delete(done); finished(); res.removeListener('close', abort); req.removeListener('aborted', abort); req.socket.removeListener('close', abort); console.log(`Released channel ${match[1]}; ${active.size}/${tunerCount} tuners in use`); }

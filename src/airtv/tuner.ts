@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { AirTvSession } from './session';
@@ -45,6 +46,7 @@ export function encoderParameters(resolution = 16, bitrateKbps = 8000) {
 }
 
 export async function openTuner(device: DeviceConnection, channel: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const session = await AirTvSession.connect(device.host, device.credentials, device.port);
   let stream: net.Socket | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -76,6 +78,7 @@ export async function openTuner(device: DeviceConnection, channel: string, signa
     const capabilities = Buffer.alloc(96);
     Buffer.from('cf0f000014000800401f200001003c000000bd00000000000400100060000600', 'hex').copy(capabilities);
     await session.command(0xa6, capabilities);
+    signal?.throwIfAborted();
     await session.command(0xb5, encoderParameters());
     signal?.throwIfAborted();
     stream = net.createConnection({ host: device.host, port: device.port ?? 5401 });
@@ -85,16 +88,13 @@ export async function openTuner(device: DeviceConnection, channel: string, signa
     heartbeat = setInterval(() => session.keepalive(), 3000);
     signal?.addEventListener('abort', abort, { once: true });
     session.signal.addEventListener('abort', abort, { once: true });
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('AirTV stream connection timed out')), 5000);
-      stream!.once('error', error => { clearTimeout(timer); reject(error); });
-      stream!.once('connect', () => {
-        clearTimeout(timer);
-        stream!.write(`GET /stream.asf HTTP/1.1\r\nAccept: */*\r\nPragma: Sling-Connection-Type=Stream, Session-Id=${session.sessionId}\r\n\r\n`);
-        resolve();
-      });
-    });
-    signal?.throwIfAborted();
+    const cancelled = signal ? AbortSignal.any([signal, session.signal]) : session.signal;
+    const timer = setTimeout(() => stream?.destroy(new Error('AirTV stream connection timed out')), 5000);
+    try {
+      await once(stream, 'connect', { signal: cancelled });
+      cancelled.throwIfAborted();
+      stream.write(`GET /stream.asf HTTP/1.1\r\nAccept: */*\r\nPragma: Sling-Connection-Type=Stream, Session-Id=${session.sessionId}\r\n\r\n`);
+    } finally { clearTimeout(timer); }
     return { stream, close };
   } catch (error) { await close().catch(() => {}); throw error; }
 }
