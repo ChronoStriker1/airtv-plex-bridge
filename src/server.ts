@@ -39,7 +39,7 @@ export async function serve(device: DeviceConnection, options: { port: number; b
         const closed = new AbortController();
         const onClose = () => closed.abort();
         stream.once('close', onClose);
-        const timer = setTimeout(() => stream.destroy(new Error('AirTV did not deliver media within 15 seconds')), 15000);
+        const timer = setTimeout(() => stream.destroy(new Error('AirTV did not deliver media within 45 seconds')), 45000);
         try {
           if (!stream.destroyed) {
             await once(stream, 'readable', { signal: AbortSignal.any([controller.signal, closed.signal]) })
