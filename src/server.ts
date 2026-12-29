@@ -40,18 +40,34 @@ export async function serve(device: DeviceConnection, options: { port: number; b
         const onClose = () => closed.abort();
         stream.once('close', onClose);
         const timer = setTimeout(() => stream.destroy(new Error('AirTV did not deliver media within 45 seconds')), 45000);
+        let first: Buffer = Buffer.alloc(0);
         try {
-          if (!stream.destroyed) {
-            await once(stream, 'readable', { signal: AbortSignal.any([controller.signal, closed.signal]) })
-              .catch(error => { if (!closed.signal.aborted) throw error; });
+          const signal = AbortSignal.any([controller.signal, closed.signal]);
+          while (first.length < 188) {
+            signal.throwIfAborted();
+            const chunk: Buffer | null = stream.read();
+            if (chunk) {
+              first = first.length ? Buffer.concat([first, chunk]) : chunk;
+              while (first.length >= 188) {
+                if (first[0] !== 0x47) throw new Error('Invalid MPEG-TS packet');
+                if ((first.readUInt16BE(1) & 0x1fff) !== 0x1fff) break;
+                first = first.subarray(188);
+              }
+              continue;
+            }
+            if (stream.destroyed || stream.readableEnded) throw stream.errored ?? new Error('AirTV stream ended before delivering media');
+            await once(stream, 'readable', { signal }).catch(error => {
+              if (!closed.signal.aborted) throw error;
+              throw stream.errored ?? new Error('AirTV stream ended before delivering media');
+            });
           }
-          if (stream.destroyed || !stream.readableLength) throw stream.errored ?? new Error('AirTV stream ended before delivering media');
         } finally {
           clearTimeout(timer);
           stream.removeListener('close', onClose);
         }
         lastStreamError = null;
         res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store', 'Connection': 'close' });
+        res.write(first);
         stream.pipe(res);
         console.log(`Streaming channel ${match[1]}; ${active.size}/${tunerCount} tuners in use`);
         await once(stream, 'close', { signal: controller.signal });

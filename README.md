@@ -22,7 +22,9 @@ This is an unofficial project. Live playback has been tested in Plex Web; schedu
 The bridge reads the channel lineup from the AirTV and presents it through
 HDHomeRun discovery and lineup endpoints. When Plex requests a channel, it
 opens an authenticated tuner session with the AirTV and forwards the MPEG-TS
-stream over HTTP. Closing playback releases that tuner. The bridge waits up to 45 seconds for the first video data before reporting a tuning failure. Closing playback during that wait cancels the request.
+stream over HTTP. The bridge waits up to 45 seconds for a complete MPEG-TS
+packet other than padding before reporting a tuning failure. Closing playback
+releases the tuner, including during that wait.
 
 The bridge does not transcode video or supply a program guide. Plex handles
 guide selection and any client-specific transcoding. Channel scanning stays
